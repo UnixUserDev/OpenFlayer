@@ -1,0 +1,22 @@
+{
+  "server": {
+    "host": "0.0.0.0",
+    "port": 3000
+  },
+  "minecraft": {
+    "host": "127.0.0.1",
+    "port": 25565,
+    "username": "Agent",
+    "version": "1.21.4",
+    "auth": "offline",
+    "reconnectDelayMs": 5000
+  },
+  "agent": {
+    "model": "subq/subq-savant-1.4",
+    "title": "OpenFlayer Agent",
+    "defaultTimeoutMs": 60000,
+    "maxTimeoutMs": 300000,
+    "maxOutputChars": 14000
+  },
+  "dataDir": "data"
+}

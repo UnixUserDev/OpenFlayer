@@ -1,0 +1,19 @@
+{
+  "name": "openflayer",
+  "version": "1.0.0",
+  "description": "Mineflayer Minecraft bot driven by an OpenCode agent: pre-made bot tools plus a custom-JavaScript sandbox.",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node test/run-tests.js"
+  },
+  "dependencies": {
+    "@opencode/sdk": "2.6.7",
+    "mineflayer": "4.39.1",
+    "mineflayer-pathfinder": "2.4.5",
+    "mineflayer-collectblock": "1.6.0",
+    "vec3": "0.1.10"
+  },
+  "license": "MIT"
+}
