@@ -1,6 +1,152 @@
 const $ = (id) => document.getElementById(id)
 const TOOL_ICON = '<svg class="ionicon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="14" height="14" fill="none" stroke="currentColor" stroke-width="32" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M160 368 32 256l128-112M352 368l128-112-128-112M304 96l-96 320"/></svg>'
 
+/* ------------------------------------------------------------------ */
+/* Hand-rolled smooth scrolling with a custom scrollbar                */
+/* ------------------------------------------------------------------ */
+class SmoothScroller {
+  constructor(host) {
+    this.host = host
+    this.el = host.querySelector(".scroll-content")
+    this.rail = host.querySelector(".scroll-rail")
+    this.thumb = host.querySelector(".scroll-thumb")
+    this.target = this.el.scrollTop
+    this.raf = null
+    this.dragging = false
+    this.dragStartY = 0
+    this.dragStartTop = 0
+    this.flashTimer = null
+    this.ease = 0.22
+
+    this.el.addEventListener("wheel", (e) => this.onWheel(e), { passive: false })
+    this.el.addEventListener("scroll", () => {
+      if (!this.raf && !this.dragging) this.target = this.el.scrollTop
+      this.update()
+    }, { passive: true })
+    this.thumb.addEventListener("pointerdown", (e) => this.onDown(e))
+    this.thumb.addEventListener("pointermove", (e) => this.onMove(e))
+    this.thumb.addEventListener("pointerup", (e) => this.onUp(e))
+    this.thumb.addEventListener("pointercancel", (e) => this.onUp(e))
+    window.addEventListener("resize", () => this.update())
+    if (typeof ResizeObserver !== "undefined") new ResizeObserver(() => this.update()).observe(this.el)
+    if (typeof MutationObserver !== "undefined") {
+      new MutationObserver(() => this.update()).observe(this.el, { childList: true, subtree: true, characterData: true })
+    }
+    this.update()
+  }
+
+  onWheel(e) {
+    if (e.ctrlKey) return
+    const max = this.el.scrollHeight - this.el.clientHeight
+    if (max <= 0) return
+    e.preventDefault()
+    let delta = e.deltaY
+    if (e.deltaMode === 1) delta *= 16
+    else if (e.deltaMode === 2) delta *= this.el.clientHeight
+    this.target = Math.max(0, Math.min(max, this.target + delta))
+    this.animate()
+    this.flash()
+  }
+
+  flash() {
+    this.host.classList.add("scrolling")
+    clearTimeout(this.flashTimer)
+    this.flashTimer = setTimeout(() => this.host.classList.remove("scrolling"), 600)
+  }
+
+  animate() {
+    if (this.raf) return
+    const step = () => {
+      const max = this.el.scrollHeight - this.el.clientHeight
+      this.target = Math.max(0, Math.min(max, this.target))
+      const cur = this.el.scrollTop
+      const diff = this.target - cur
+      if (Math.abs(diff) < 0.5) {
+        this.el.scrollTop = this.target
+        this.raf = null
+        this.update()
+        return
+      }
+      this.el.scrollTop = cur + diff * this.ease
+      this.update()
+      this.raf = requestAnimationFrame(step)
+    }
+    this.raf = requestAnimationFrame(step)
+  }
+
+  isAtBottom(threshold = 48) {
+    return this.el.scrollHeight - this.el.scrollTop - this.el.clientHeight <= threshold
+  }
+
+  scrollToBottom(smooth = false) {
+    const max = this.el.scrollHeight - this.el.clientHeight
+    this.target = Math.max(0, max)
+    if (smooth) this.animate()
+    else {
+      this.el.scrollTop = this.target
+      this.update()
+    }
+  }
+
+  sync() {
+    if (this.raf) {
+      cancelAnimationFrame(this.raf)
+      this.raf = null
+    }
+    this.target = this.el.scrollTop
+    this.update()
+  }
+
+  onDown(e) {
+    e.preventDefault()
+    this.dragging = true
+    this.host.classList.add("dragging")
+    try { this.thumb.setPointerCapture(e.pointerId) } catch {}
+    this.dragStartY = e.clientY
+    this.dragStartTop = this.el.scrollTop
+    if (this.raf) {
+      cancelAnimationFrame(this.raf)
+      this.raf = null
+    }
+  }
+
+  onMove(e) {
+    if (!this.dragging) return
+    const max = this.el.scrollHeight - this.el.clientHeight
+    const railH = this.rail.clientHeight
+    const thumbH = this.thumb.offsetHeight
+    const ratio = (e.clientY - this.dragStartY) / Math.max(1, railH - thumbH)
+    const top = Math.max(0, Math.min(max, this.dragStartTop + ratio * max))
+    this.el.scrollTop = top
+    this.target = top
+    this.update()
+  }
+
+  onUp(e) {
+    if (!this.dragging) return
+    this.dragging = false
+    this.host.classList.remove("dragging")
+    try { this.thumb.releasePointerCapture(e.pointerId) } catch {}
+  }
+
+  update() {
+    const scrollHeight = this.el.scrollHeight
+    const clientHeight = this.el.clientHeight
+    const scrollTop = this.el.scrollTop
+    const overflow = scrollHeight - clientHeight
+    const has = overflow > 1
+    this.host.classList.toggle("has-overflow", has)
+    if (!has) return
+    const railH = this.rail.clientHeight
+    if (railH <= 0) return
+    const thumbH = Math.max(28, Math.round(railH * (clientHeight / scrollHeight)))
+    this.thumb.style.height = thumbH + "px"
+    const maxTop = railH - thumbH
+    const top = overflow > 0 ? (scrollTop / overflow) * maxTop : 0
+    this.thumb.style.transform = "translateY(" + top + "px)"
+  }
+}
+
 const ui = {
   boot: null,
   bot: null,
@@ -8,6 +154,11 @@ const ui = {
   models: [],
   messagesSig: "",
   booted: false,
+  chatScroller: null,
+  sideScroller: null,
+  viewerKey: "",
+  wake: null,
+  commands: [],
 }
 
 function escapeHtml(value) {
@@ -72,7 +223,6 @@ function renderModels() {
 function renderAgent(agent) {
   ui.agent = agent
   if (!agent) return
-  const botStatus = $("botStatus")
   const agentStatus = $("agentStatus")
   agentStatus.textContent = "agent: " + (agent.busy ? "working" : "idle")
   agentStatus.className = "pill " + (agent.busy ? "busy" : "idle")
@@ -94,9 +244,13 @@ function renderAgent(agent) {
 
 function renderMessages(messages, busy) {
   const box = $("messages")
-  const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 120
+  const scroller = ui.chatScroller
+  const wasAtBottom = scroller ? scroller.isAtBottom(60) : (box.scrollHeight - box.scrollTop - box.clientHeight < 60)
+  const prevTop = box.scrollTop
+
   if (!messages.length) {
     box.innerHTML = "<div class=\"empty\">No messages yet. Try: <code>Look around and tell me where you are.</code></div>"
+    if (scroller) scroller.scrollToBottom(false)
     return
   }
   let html = ""
@@ -117,7 +271,7 @@ function renderMessages(messages, busy) {
           const output = part.output && part.output.length ? part.output : (part.error || "(no output)")
           html += "<details class=\"tool\" open>"
           html += "<summary>" + TOOL_ICON + " " + escapeHtml(part.name) + " <span class=\"tool-status " + escapeHtml(status) + "\">" + escapeHtml(status) + dur + timeout + "</span></summary>"
-          html += "<div class=\"label\">code</div><pre>" + escapeHtml(code) + "</pre>"
+          html += "<div class=\"label\">input</div><pre>" + escapeHtml(code) + "</pre>"
           html += "<div class=\"label\">" + (part.error && !part.output ? "error" : "output") + "</div><pre>" + escapeHtml(output) + "</pre>"
           html += "</details>"
         }
@@ -128,7 +282,15 @@ function renderMessages(messages, busy) {
   }
   if (busy) html += "<div class=\"muted small\">Agent is working…</div>"
   box.innerHTML = html
-  if (nearBottom) box.scrollTop = box.scrollHeight
+
+  if (wasAtBottom) {
+    if (scroller) scroller.scrollToBottom(false)
+    else box.scrollTop = box.scrollHeight
+  } else {
+    // Keep the exact scroll offset: new tool calls / messages must not move the view.
+    box.scrollTop = prevTop
+    if (scroller) scroller.sync()
+  }
 }
 
 function stat(label, value, extra = "") {
@@ -190,6 +352,81 @@ function renderBot(bot) {
         return "<div class=\"entry\">" + escapeHtml(e.type) + (extra ? " · " + escapeHtml(extra) : "") + "</div>"
       }).join("")
     : "<span class=\"muted small\">(none)</span>"
+
+  renderViewer(bot.viewer)
+}
+
+function renderViewer(viewer) {
+  const body = $("viewerBody")
+  if (!viewer || !viewer.started) {
+    let msg = "Viewer is starting…"
+    if (viewer) {
+      if (viewer.enabled === false) msg = "3D viewer is disabled in config."
+      else if (viewer.available === false) msg = viewer.error || "prismarine-viewer is not installed on the server."
+      else if (viewer.error && botNotReconnecting()) msg = viewer.error
+    }
+    if (ui.viewerKey !== "none:" + msg) {
+      ui.viewerKey = "none:" + msg
+      body.innerHTML = "<span class=\"muted\">" + escapeHtml(msg) + "</span>"
+    }
+    return
+  }
+  const src = window.location.protocol + "//" + window.location.hostname + ":" + viewer.port + "/"
+  if (ui.viewerKey === src) return
+  ui.viewerKey = src
+  body.innerHTML = "<iframe src=\"" + escapeHtml(src) + "\" title=\"World viewer\" loading=\"lazy\"></iframe><div class=\"muted\" style=\"margin-top:4px\">" + escapeHtml(src) + "</div>"
+}
+
+function botNotReconnecting() {
+  return !ui.bot || ui.bot.status !== "connecting"
+}
+
+function wakeItem(kind, item) {
+  const status = item.status || ""
+  let meta = ""
+  let button = ""
+  if (kind === "watch") {
+    const trig = item.event
+      ? "event " + item.event + (item.match ? " " + JSON.stringify(item.match) : "")
+      : "condition " + JSON.stringify(item.condition)
+    const exp = item.expiresAt ? " · expires " + new Date(item.expiresAt).toLocaleTimeString() : ""
+    meta = trig + " · fired " + (item.firedCount || 0) + (item.once ? " · once" : " · repeat") + exp
+    button = "<button class=\"mini\" data-cancel-watch=\"" + escapeHtml(item.id) + "\">cancel</button>"
+  } else {
+    const bits = []
+    if (item.durationMs !== null && item.durationMs !== undefined) bits.push(item.durationMs + " ms")
+    if (item.timeoutMs) bits.push("timeout " + item.timeoutMs + " ms")
+    if (item.error) bits.push("error: " + String(item.error).replace(/\s+/g, " ").slice(0, 160))
+    if (item.resultPreview) bits.push("→ " + String(item.resultPreview).replace(/\s+/g, " ").slice(0, 120))
+    meta = bits.join(" · ")
+    button = status === "running" ? "<button class=\"mini\" data-cancel-job=\"" + escapeHtml(item.id) + "\">cancel</button>" : ""
+  }
+  return "<div class=\"wake-item\"><div class=\"wake-main\"><div class=\"wake-name\">" + escapeHtml(item.name || item.id) + "</div><div class=\"wake-meta\"><span class=\"badge " + escapeHtml(status) + "\">" + escapeHtml(status) + "</span>" + escapeHtml(meta) + "</div></div>" + button + "</div>"
+}
+
+function renderWake(wake) {
+  ui.wake = wake || { watches: [], jobs: [], wakeHistory: [] }
+  const w = ui.wake
+  $("wakeWatches").innerHTML = (w.watches || []).length
+    ? w.watches.map((x) => wakeItem("watch", x)).join("")
+    : "<span class=\"muted small\">(none armed)</span>"
+  const jobs = (w.jobs || []).slice().reverse()
+  $("wakeJobs").innerHTML = jobs.length
+    ? jobs.map((x) => wakeItem("job", x)).join("")
+    : "<span class=\"muted small\">(none)</span>"
+}
+
+function renderCommands(list) {
+  ui.commands = list || []
+  const box = $("savedCommands")
+  if (!ui.commands.length) {
+    box.innerHTML = "<span class=\"muted small\">(none saved yet)</span>"
+    return
+  }
+  box.innerHTML = ui.commands.map((c) => {
+    const meta = (c.description ? c.description + " · " : "") + "runs " + (c.runCount || 0) + " · " + String(c.code || "").split("\n")[0].slice(0, 80)
+    return "<div class=\"wake-item\"><div class=\"wake-main\"><div class=\"wake-name\">" + escapeHtml(c.name) + "</div><div class=\"wake-meta\">" + escapeHtml(meta) + "</div></div><button class=\"mini\" data-run-command=\"" + escapeHtml(c.name) + "\">run</button></div>"
+  }).join("")
 }
 
 function renderSandboxHistory(list) {
@@ -218,6 +455,8 @@ async function loadBootstrap() {
   $("serverInfo").textContent = data.app?.name ? data.app.name + " v" + data.app.version : ""
   renderModels()
   renderBot(data.bot)
+  renderWake(data.wake)
+  renderCommands(data.commands)
   renderAgent(data.agent)
   renderSandboxHistory(data.sandboxHistory)
   renderLogs(data.logs)
@@ -236,6 +475,8 @@ async function refreshState() {
       }
     }
     renderBot(data.bot)
+    renderWake(data.wake)
+    renderCommands(data.commands)
     renderSandboxHistory(data.sandboxHistory)
     renderLogs(data.logs)
   } catch (err) {
@@ -278,6 +519,23 @@ async function sendPrompt() {
   } finally {
     $("sendBtn").disabled = false
   }
+}
+
+function formatRecord(r) {
+  const lines = []
+  lines.push(r.ok ? "[ok] " + r.durationMs + " ms" : "[error] " + r.durationMs + " ms")
+  if (r.logs && r.logs.length) {
+    lines.push("--- console ---")
+    for (const l of r.logs) lines.push("[" + l.level + "] " + l.text)
+  }
+  if (r.ok) {
+    lines.push("--- return value ---")
+    lines.push(String(r.result))
+  } else {
+    lines.push("--- error ---")
+    lines.push(String(r.error))
+  }
+  return lines.join("\n")
 }
 
 function wire() {
@@ -340,28 +598,42 @@ function wire() {
     out.textContent = "running…"
     try {
       const data = await api("/api/sandbox/run", { code })
-      const r = data.record
-      const lines = []
-      lines.push(r.ok ? "[ok] " + r.durationMs + " ms" : "[error] " + r.durationMs + " ms")
-      if (r.logs && r.logs.length) {
-        lines.push("--- console ---")
-        for (const l of r.logs) lines.push("[" + l.level + "] " + l.text)
-      }
-      if (r.ok) {
-        lines.push("--- return value ---")
-        lines.push(String(r.result))
-      } else {
-        lines.push("--- error ---")
-        lines.push(String(r.error))
-      }
-      out.textContent = lines.join("\n")
+      out.textContent = formatRecord(data.record)
       refreshState()
     } catch (err) {
       out.textContent = "failed: " + err.message
     }
   })
+  $("sideContent").addEventListener("click", async (e) => {
+    const w = e.target.closest("[data-cancel-watch]")
+    if (w) {
+      try { await api("/api/wake/watch/cancel", { id: w.dataset.cancelWatch }); showAction("Watcher cancelled", "ok"); refreshState() }
+      catch (err) { showAction("Cancel failed: " + err.message, "err") }
+      return
+    }
+    const j = e.target.closest("[data-cancel-job]")
+    if (j) {
+      try { await api("/api/wake/job/cancel", { id: j.dataset.cancelJob }); showAction("Job cancelled", "ok"); refreshState() }
+      catch (err) { showAction("Cancel failed: " + err.message, "err") }
+      return
+    }
+    const c = e.target.closest("[data-run-command]")
+    if (c) {
+      try {
+        showAction("Running saved command " + c.dataset.runCommand + "…")
+        const data = await api("/api/commands/run", { name: c.dataset.runCommand })
+        $("sandboxOut").textContent = formatRecord(data.record)
+        showAction("Ran saved command " + c.dataset.runCommand, "ok")
+        refreshState()
+      } catch (err) {
+        showAction("Run failed: " + err.message, "err")
+      }
+    }
+  })
 }
 
+ui.chatScroller = new SmoothScroller(document.querySelector(".chat-scroll"))
+ui.sideScroller = new SmoothScroller(document.querySelector(".side-scroll"))
 wire()
 loadBootstrap()
 setInterval(refreshState, 1000)

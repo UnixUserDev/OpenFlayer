@@ -9,11 +9,13 @@ import { sandboxAgentPermissions } from "../bot/tools.js"
 import { errorMessage, sleep } from "../util.js"
 
 export class AgentHost extends EventEmitter {
-  constructor({ config, sandbox, api, log, projectDir }) {
+  constructor({ config, sandbox, api, wake, commands, log, projectDir }) {
     super()
     this.config = config
     this.sandbox = sandbox
     this.api = api
+    this.wake = wake
+    this.commands = commands
     this.log = log
     this.projectDir = projectDir
     this.opencode = null
@@ -66,6 +68,8 @@ export class AgentHost extends EventEmitter {
     const plugin = createSandboxPlugin({
       sandbox: this.sandbox,
       api: this.api,
+      wake: this.wake,
+      commands: this.commands,
       config: this.config,
       log: this.log,
       onExecution: (record) => this.emit("execution", record),
@@ -190,12 +194,14 @@ export class AgentHost extends EventEmitter {
     return model
   }
 
-  async prompt(text) {
+  async prompt(text, opts = {}) {
     if (!this.opencode || !this.sessionID) throw new Error("Agent is not ready")
     const value = String(text ?? "").trim()
     if (!value) throw new Error("Prompt text is empty")
-    this.log?.info?.("Prompting agent", { chars: value.length })
-    await this.opencode.sessions.prompt({ sessionID: this.sessionID, text: value })
+    this.log?.info?.("Prompting agent", { chars: value.length, delivery: opts.delivery || "steer" })
+    const input = { sessionID: this.sessionID, text: value }
+    if (opts.delivery) input.delivery = opts.delivery
+    await this.opencode.sessions.prompt(input)
   }
 
   async interrupt() {

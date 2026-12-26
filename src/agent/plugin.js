@@ -1,6 +1,6 @@
 import { Plugin } from "@opencode/plugin"
 import { formatForModel } from "../sandbox/host.js"
-import { BOT_TOOLS, sandboxAgentPermissions, toApiMethod } from "../bot/tools.js"
+import { BOT_TOOLS, WAKE_TOOLS, COMMAND_TOOLS, sandboxAgentPermissions, toApiMethod } from "../bot/tools.js"
 import { clamp, errorMessage } from "../util.js"
 
 function formatBotResult(value) {
@@ -18,10 +18,25 @@ function formatBotResult(value) {
  *
  * - Removes every tool the OpenCode host already has (built-in tools, MCP tools, other plugin tools).
  * - Adds the pre-made bot tools (bot_*) for normal operations. They call the bot API directly, NOT the sandbox.
+ * - Adds watcher / background-job tools (handled by WakeManager) and saved-command tools (CommandStore).
  * - Adds sandbox_run, which runs custom JavaScript in the safe sandbox (worker + vm).
  */
-export function createSandboxPlugin({ sandbox, api, config, log, onExecution, onBotTool }) {
+export function createSandboxPlugin({ sandbox, api, wake, commands, config, log, onExecution, onBotTool }) {
   const agentCfg = config.agent || {}
+  const commandRuntime = commands ? {
+    saveCommand: (input) => commands.saveCommand(input),
+    listCommands: () => commands.listCommands(),
+    removeCommand: (name) => commands.removeCommand(name),
+    runCommand: async (input) => {
+      const name = String(input?.name ?? "")
+      const cmd = commands.getCommand(name)
+      if (!cmd) throw new Error("No saved command named \"" + name + "\". Use bot_commands to list saved commands.")
+      const record = await sandbox.run(cmd.code, { timeoutMs: agentCfg.defaultTimeoutMs ?? 60000 })
+      commands.recordRun(name, record.ok)
+      onExecution?.(record)
+      return formatForModel(record, agentCfg.maxOutputChars ?? 14000)
+    },
+  } : null
   return Plugin.define({
     id: "mineflayer-sandbox",
     async setup(ctx) {
@@ -73,7 +88,7 @@ export function createSandboxPlugin({ sandbox, api, config, log, onExecution, on
           description: "Direct controls for the Mineflayer bot. These are the normal pre-made actions; they run on the bot directly, not through the sandbox.",
         })
 
-        for (const def of BOT_TOOLS) {
+        for (const def of [...BOT_TOOLS, ...WAKE_TOOLS, ...COMMAND_TOOLS]) {
           editor.add({
             name: def.name,
             description: def.description,
@@ -82,7 +97,10 @@ export function createSandboxPlugin({ sandbox, api, config, log, onExecution, on
             execute: async (input, context) => {
               const started = Date.now()
               try {
-                const value = await api[toApiMethod(def.name)](...def.args(input || {}))
+                const target = def.kind === "wake" ? wake : def.kind === "command" ? commandRuntime : api
+                if (!target) throw new Error("Tool target is not available")
+                const method = def.method || toApiMethod(def.name)
+                const value = await target[method](...def.args(input || {}))
                 onBotTool?.({ name: "bot_" + def.name, input: input || {}, ok: true, durationMs: Date.now() - started })
                 return { content: formatBotResult(value) }
               } catch (err) {

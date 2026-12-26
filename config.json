@@ -9,14 +9,27 @@
     "username": "Agent",
     "version": "1.21.4",
     "auth": "offline",
-    "reconnectDelayMs": 5000
+    "reconnectDelayMs": 5000,
+    "rcon": {
+      "host": "127.0.0.1",
+      "port": 25575,
+      "password": ""
+    }
   },
   "agent": {
     "model": "subq/subq-savant-1.4",
     "title": "OpenFlayer Agent",
     "defaultTimeoutMs": 60000,
     "maxTimeoutMs": 300000,
-    "maxOutputChars": 14000
+    "maxOutputChars": 14000,
+    "defaultBackgroundTimeoutMs": 600000,
+    "maxBackgroundTimeoutMs": 1800000
   },
-  "dataDir": "data"
+  "dataDir": "data",
+  "viewer": {
+    "enabled": true,
+    "port": 3002,
+    "viewDistance": 6,
+    "firstPerson": false
+  }
 }

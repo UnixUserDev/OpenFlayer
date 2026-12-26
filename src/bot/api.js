@@ -164,10 +164,10 @@ export function createBotApi(manager, config) {
       return { dug: block.name, position: vec(p) }
     },
 
-    findBlock(name) {
+    findBlock(name, maxDistance = 32) {
       const bot = requireBot()
-      const maxDistance = 32
-      const block = bot.findBlock({ matching: matchingBlockFn(bot, String(name)), maxDistance })
+      const max = clamp(maxDistance, 1, 128)
+      const block = bot.findBlock({ matching: matchingBlockFn(bot, String(name)), maxDistance: max })
       if (!block) return null
       return { name: block.name, position: vec(block.position) }
     },

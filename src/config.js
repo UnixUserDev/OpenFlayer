@@ -20,7 +20,15 @@ export const DEFAULT_CONFIG = {
     title: "OpenFlayer Agent",
     defaultTimeoutMs: 60000,
     maxTimeoutMs: 300000,
+    defaultBackgroundTimeoutMs: 600000,
+    maxBackgroundTimeoutMs: 1800000,
     maxOutputChars: 14000,
+  },
+  viewer: {
+    enabled: true,
+    port: 3002,
+    viewDistance: 6,
+    firstPerson: false,
   },
   dataDir: "data",
 }
@@ -48,7 +56,7 @@ export function loadConfig() {
   const file = path.join(APP_ROOT, "config.json")
   if (fs.existsSync(file)) {
     try {
-      fileConfig = JSON.parse(fs.readFileSync(file, "utf8"))
+      fileConfig = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""))
     } catch (err) {
       console.error("[config] Failed to parse config.json:", err.message)
     }

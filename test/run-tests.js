@@ -172,7 +172,7 @@ await test("bot API waitForEvent/events work with an EventEmitter manager", asyn
 })
 
 await test("pre-made bot tools match the bot API and permissions", async () => {
-  const { BOT_TOOLS, sandboxAgentPermissions, toApiMethod } = await import("../src/bot/tools.js")
+  const { BOT_TOOLS, WAKE_TOOLS, COMMAND_TOOLS, sandboxAgentPermissions, toApiMethod } = await import("../src/bot/tools.js")
   const { createBotApi } = await import("../src/bot/api.js")
   const manager = new EventEmitter()
   manager.eventLog = []
@@ -187,7 +187,7 @@ await test("pre-made bot tools match the bot API and permissions", async () => {
   const perms = sandboxAgentPermissions()
   assert.deepEqual(perms[0], { action: "*", resource: "*", effect: "deny" })
   assert.ok(perms.some((p) => p.action === "sandbox_run" && p.effect === "allow"))
-  assert.equal(perms.filter((p) => p.effect === "allow").length, BOT_TOOLS.length + 1)
+  assert.equal(perms.filter((p) => p.effect === "allow").length, BOT_TOOLS.length + WAKE_TOOLS.length + COMMAND_TOOLS.length + 1)
   for (const t of BOT_TOOLS) {
     assert.ok(Array.isArray(t.args({})), "args must return an array for " + t.name)
     assert.equal(typeof t.description, "string")
@@ -195,6 +195,84 @@ await test("pre-made bot tools match the bot API and permissions", async () => {
   }
   const names = new Set(BOT_TOOLS.map((t) => t.name))
   assert.equal(names.size, BOT_TOOLS.length)
+})
+
+await test("CommandStore saves, lists, persists and deletes commands", async () => {
+  const os = await import("node:os")
+  const path = await import("node:path")
+  const fs = await import("node:fs")
+  const { CommandStore } = await import("../src/commands/store.js")
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "openflayer-cmd-"))
+  const log = { info() {}, warn() {}, error() {} }
+  const store = new CommandStore({ config: { dataDir }, log })
+  const saved = store.saveCommand({ name: "scan-area", code: "return 1 + 1", description: "test command" })
+  assert.equal(saved.name, "scan-area")
+  assert.equal(store.listCommands().length, 1)
+  assert.equal(store.getCommand("scan-area").code, "return 1 + 1")
+  store.recordRun("scan-area", true)
+  const reloaded = new CommandStore({ config: { dataDir }, log })
+  assert.equal(reloaded.getCommand("scan-area").runCount, 1)
+  assert.equal(reloaded.getCommand("scan-area").description, "test command")
+  assert.throws(() => reloaded.saveCommand({ name: "bad name!", code: "return 1" }), /Command name/)
+  assert.throws(() => reloaded.saveCommand({ name: "empty", code: "   " }), /empty/)
+  assert.equal(reloaded.removeCommand("scan-area").removed, true)
+  assert.equal(new CommandStore({ config: { dataDir }, log }).listCommands().length, 0)
+  fs.rmSync(dataDir, { recursive: true, force: true })
+})
+
+await test("WakeManager fires event watchers, condition watchers and background jobs, and wakes the agent", async () => {
+  const { WakeManager } = await import("../src/agent/wake.js")
+  const botManager = new EventEmitter()
+  const api = { status: () => ({ health: 20 }), findBlock: () => null }
+  let botState = { status: "online", spawned: true, health: 20, food: 20, position: { x: 0, y: 64, z: 0 }, players: [], inventory: [], entities: [] }
+  const wakeCalls = []
+  const agentHost = { prompt: async (text, opts) => { wakeCalls.push({ text, opts }) } }
+  const log = { info() {}, warn() {}, error() {} }
+  const wm = new WakeManager({ config: { agent: {} }, botManager, api, getState: () => botState, sandboxOptions: { maxOutputChars: 4000 }, log })
+  wm.agentHost = agentHost
+  wm.start()
+
+  const w1 = wm.createWatch({ name: "greet", event: "chat", match: { messageIncludes: "hello" }, prompt: "Reply to the player.", once: true })
+  assert.equal(w1.status, "armed")
+  assert.equal(wm.getState().watches.length, 1)
+  assert.equal(wm.getState().jobs.length, 0)
+  botManager.emit("event", { id: 1, time: Date.now(), type: "chat", username: "Steve", message: "well hello" })
+  await new Promise((r) => setTimeout(r, 50))
+  assert.equal(wakeCalls.length, 1)
+  assert.match(wakeCalls[0].text, /^\[AUTO-WAKE\] Watcher "greet"/)
+  assert.match(wakeCalls[0].text, /well hello/)
+  assert.equal(wakeCalls[0].opts.delivery, "queue")
+  assert.equal(wm.listWatches()[0].status, "fired")
+  botManager.emit("event", { id: 2, time: Date.now(), type: "chat", username: "Steve", message: "hi again" })
+  await new Promise((r) => setTimeout(r, 50))
+  assert.equal(wakeCalls.length, 1)
+
+  const w2 = wm.createWatch({ name: "low-hp", condition: { healthBelow: 5 }, prompt: "Retreat and heal.", once: false, cooldownMs: 0 })
+  assert.equal(w2.status, "armed")
+  botState = { ...botState, health: 4 }
+  await wm.checkConditions()
+  await new Promise((r) => setTimeout(r, 50))
+  assert.equal(wakeCalls.length, 2)
+  assert.match(wakeCalls[1].text, /\[AUTO-WAKE\] Watcher "low-hp"/)
+  botState = { ...botState, health: 20 }
+  await wm.checkConditions()
+  botState = { ...botState, health: 3 }
+  await wm.checkConditions()
+  await new Promise((r) => setTimeout(r, 50))
+  assert.equal(wakeCalls.length, 3)
+  await wm.checkConditions()
+
+  const job = wm.startBackgroundJob({ name: "calc", code: "console.log('working'); return 6 * 7", timeoutMs: 5000 })
+  assert.match(job.jobID, /^job_/)
+  const deadline = Date.now() + 5000
+  while (wakeCalls.length < 4 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50))
+  assert.equal(wakeCalls.length, 4)
+  assert.match(wakeCalls[3].text, /\[AUTO-WAKE\] Background job "calc"/)
+  assert.match(wakeCalls[3].text, /\[log\] working/)
+  assert.match(wakeCalls[3].text, /42/)
+  assert.equal(wm.listJobs()[0].status, "completed")
+  await wm.stop()
+  assert.equal(wm.removeWatch(w1.id).removed, true)
 })
 
 let failed = 0

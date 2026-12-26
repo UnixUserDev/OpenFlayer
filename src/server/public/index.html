@@ -13,10 +13,11 @@
       <span class="logo" aria-hidden="true"><svg class="ionicon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="28" height="28" fill="currentColor"><path d="M440.9 136.3a4 4 0 0 0 0-6.91L288.16 40.65a64.14 64.14 0 0 0-64.33 0L71.12 129.39a4 4 0 0 0 0 6.91L254 243.88a4 4 0 0 0 4.06 0ZM54 163.51a4 4 0 0 0-6 3.49v173.89a48 48 0 0 0 23.84 41.39L234 479.51a4 4 0 0 0 6-3.46V274.3a4 4 0 0 0-2-3.46ZM272 275v201a4 4 0 0 0 6 3.46l162.15-97.23A48 48 0 0 0 464 340.89V167a4 4 0 0 0-6-3.45l-184 108a4 4 0 0 0-2 3.45"/></svg></span>
       <div>
         <h1>OpenFlayer</h1>
-        <div class="sub">Mineflayer <span class="times">×</span> OpenCode · pre-made bot tools + custom-JS sandbox (<code>sandbox_run</code>)</div>
+        <div class="sub">AI-built · Mineflayer <span class="times">×</span> OpenCode · pre-made bot tools + custom-JS sandbox (<code>sandbox_run</code>)</div>
       </div>
     </div>
     <div class="header-right">
+      <span class="pill ai" title="OpenFlayer is built and maintained by AI agents">AI-built</span>
       <span id="botStatus" class="pill offline">bot: …</span>
       <span id="agentStatus" class="pill idle">agent: idle</span>
       <span id="serverInfo" class="muted"></span>
@@ -29,7 +30,10 @@
         <span>Agent</span>
         <span id="sessionId" class="muted mono"></span>
       </div>
-      <div id="messages" class="messages"></div>
+      <div class="scroll-host chat-scroll">
+        <div id="messages" class="messages scroll-content"></div>
+        <div class="scroll-rail"><div class="scroll-thumb"></div></div>
+      </div>
       <form id="promptForm" class="composer">
         <textarea id="promptInput" rows="3" placeholder="Tell the bot what to do… (Enter to send, Shift+Enter for a new line)"></textarea>
         <div class="composer-actions">
@@ -40,56 +44,79 @@
     </section>
 
     <aside class="panel side-panel">
-      <div class="card">
-        <h2>Agent</h2>
-        <label class="field">
-          <span>Model</span>
-          <select id="modelSelect"></select>
-        </label>
-        <div class="row">
-          <button id="newSessionBtn" type="button">New Session</button>
-          <button id="interruptBtn" type="button" class="danger">Interrupt</button>
+      <div class="scroll-host side-scroll">
+        <div id="sideContent" class="scroll-content side-content">
+          <div class="card">
+            <h2>Agent</h2>
+            <label class="field">
+              <span>Model</span>
+              <select id="modelSelect"></select>
+            </label>
+            <div class="row">
+              <button id="newSessionBtn" type="button">New Session</button>
+              <button id="interruptBtn" type="button" class="danger">Interrupt</button>
+            </div>
+            <div id="agentMeta" class="muted small"></div>
+            <div id="actionStatus" class="small"></div>
+          </div>
+
+          <div class="card">
+            <h2>Bot</h2>
+            <div class="stats" id="botStats"></div>
+            <div class="row">
+              <button id="reconnectBtn" type="button">Reconnect bot</button>
+            </div>
+            <h3>Inventory</h3>
+            <div id="inventory" class="chips"></div>
+            <h3>Players</h3>
+            <div id="players" class="list small"></div>
+            <h3>Nearby entities</h3>
+            <div id="entities" class="list small"></div>
+            <h3>Chat</h3>
+            <div id="chatLog" class="list small"></div>
+            <h3>Bot events</h3>
+            <div id="eventLog" class="list small"></div>
+          </div>
+
+          <div class="card">
+            <h2>Watchers &amp; background jobs</h2>
+            <h3>Watchers</h3>
+            <div id="wakeWatches" class="list small"></div>
+            <h3>Background jobs</h3>
+            <div id="wakeJobs" class="list small"></div>
+          </div>
+
+          <details class="card" id="viewerCard" open>
+            <summary><h2 style="display:inline">World viewer</h2></summary>
+            <div id="viewerBody" class="small"></div>
+          </details>
+
+          <div class="card">
+            <h2>Saved commands</h2>
+            <div id="savedCommands" class="list small"></div>
+          </div>
+
+          <details class="card">
+            <summary><h2 style="display:inline">Sandbox console</h2></summary>
+            <textarea id="sandboxCode" rows="5" placeholder="await status()"></textarea>
+            <div class="row">
+              <button id="sandboxRunBtn" type="button">Run JS</button>
+            </div>
+            <pre id="sandboxOut" class="mono small"></pre>
+          </details>
+
+          <details class="card">
+            <summary><h2 style="display:inline">Sandbox executions</h2></summary>
+            <div id="sandboxHistory" class="list small"></div>
+          </details>
+
+          <details class="card">
+            <summary><h2 style="display:inline">App log</h2></summary>
+            <div id="appLog" class="list small mono"></div>
+          </details>
         </div>
-        <div id="agentMeta" class="muted small"></div>
-        <div id="actionStatus" class="small"></div>
+        <div class="scroll-rail"><div class="scroll-thumb"></div></div>
       </div>
-
-      <div class="card">
-        <h2>Bot</h2>
-        <div class="stats" id="botStats"></div>
-        <div class="row">
-          <button id="reconnectBtn" type="button">Reconnect bot</button>
-        </div>
-        <h3>Inventory</h3>
-        <div id="inventory" class="chips"></div>
-        <h3>Players</h3>
-        <div id="players" class="list small"></div>
-        <h3>Nearby entities</h3>
-        <div id="entities" class="list small"></div>
-        <h3>Chat</h3>
-        <div id="chatLog" class="list small"></div>
-        <h3>Bot events</h3>
-        <div id="eventLog" class="list small"></div>
-      </div>
-
-      <details class="card">
-        <summary><h2 style="display:inline">Sandbox console</h2></summary>
-        <textarea id="sandboxCode" rows="5" placeholder="await status()"></textarea>
-        <div class="row">
-          <button id="sandboxRunBtn" type="button">Run JS</button>
-        </div>
-        <pre id="sandboxOut" class="mono small"></pre>
-      </details>
-
-      <details class="card">
-        <summary><h2 style="display:inline">Sandbox executions</h2></summary>
-        <div id="sandboxHistory" class="list small"></div>
-      </details>
-
-      <details class="card">
-        <summary><h2 style="display:inline">App log</h2></summary>
-        <div id="appLog" class="list small mono"></div>
-      </details>
     </aside>
   </main>
 

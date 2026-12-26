@@ -66,7 +66,11 @@ function serveStatic(res, filePath) {
   }
 }
 
-export function createHttpServer({ config, botManager, sandbox, agentHost, log, appInfo }) {
+export function createHttpServer({ config, botManager, sandbox, agentHost, wakeManager, commands, getBotState, log, appInfo }) {
+  const botState = getBotState || (() => botManager.getState())
+  const wakeState = () => (wakeManager ? wakeManager.getState() : { watches: [], jobs: [], wakeHistory: [] })
+  const commandList = () => (commands ? commands.listCommands() : [])
+
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url || "/", "http://localhost")
@@ -98,9 +102,12 @@ export function createHttpServer({ config, botManager, sandbox, agentHost, log, 
               version: config.minecraft.version,
             },
             agent: { title: config.agent.title },
+            viewer: config.viewer,
           },
-          bot: botManager.getState(),
+          bot: botState(),
           agent,
+          wake: wakeState(),
+          commands: commandList(),
           sandboxHistory: sandbox.history.slice(-25),
           logs: log.list(40),
         })
@@ -109,13 +116,15 @@ export function createHttpServer({ config, botManager, sandbox, agentHost, log, 
 
       if (method === "GET" && p === "/api/state") {
         sendJson(res, 200, {
-          bot: botManager.getState(),
+          bot: botState(),
           agent: {
             sessionID: agentHost.sessionID,
             model: agentHost.model,
             models: agentHost.getModels(),
             busy: agentHost.busy,
           },
+          wake: wakeState(),
+          commands: commandList(),
           sandboxHistory: sandbox.history.slice(-25),
           logs: log.list(40),
         })
@@ -130,6 +139,11 @@ export function createHttpServer({ config, botManager, sandbox, agentHost, log, 
       if (method === "GET" && p === "/api/logs") {
         const limit = Math.max(1, Math.min(400, Number(url.searchParams.get("limit") || 100)))
         sendJson(res, 200, { logs: log.list(limit) })
+        return
+      }
+
+      if (method === "GET" && p === "/api/commands") {
+        sendJson(res, 200, { commands: commandList() })
         return
       }
 
@@ -173,6 +187,34 @@ export function createHttpServer({ config, botManager, sandbox, agentHost, log, 
         return
       }
 
+      if (method === "POST" && p === "/api/wake/watch/cancel") {
+        const body = await readBody(req)
+        require(body.id, "id")
+        if (!wakeManager) throw new Error("Watchers are not available")
+        sendJson(res, 200, { ok: true, result: wakeManager.removeWatch(body.id) })
+        return
+      }
+
+      if (method === "POST" && p === "/api/wake/job/cancel") {
+        const body = await readBody(req)
+        require(body.id, "id")
+        if (!wakeManager) throw new Error("Background jobs are not available")
+        sendJson(res, 200, { ok: true, result: await wakeManager.cancelBackgroundJob(body.id) })
+        return
+      }
+
+      if (method === "POST" && p === "/api/commands/run") {
+        const body = await readBody(req)
+        require(body.name, "name")
+        if (!commands) throw new Error("Saved commands are not available")
+        const cmd = commands.getCommand(body.name)
+        if (!cmd) throw new Error("No saved command named \"" + body.name + "\"")
+        const record = await sandbox.run(cmd.code, { timeoutMs: body.timeoutMs })
+        commands.recordRun(cmd.name, record.ok)
+        sendJson(res, 200, { ok: true, record })
+        return
+      }
+
       if (p.startsWith("/api/")) {
         sendJson(res, 404, { error: "Unknown API endpoint: " + method + " " + p })
         return
@@ -186,4 +228,8 @@ export function createHttpServer({ config, botManager, sandbox, agentHost, log, 
     }
   })
   return server
+}
+
+function require(value, name) {
+  if (value === undefined || value === null || value === "") throw new Error(name + " is required")
 }

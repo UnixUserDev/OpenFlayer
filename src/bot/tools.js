@@ -167,6 +167,126 @@ export const BOT_TOOLS = [
   },
 ]
 
+/** Tools for watchers ("if conditions") and background jobs. Handled by WakeManager. */
+export const WAKE_TOOLS = [
+  {
+    kind: "wake",
+    name: "watch",
+    method: "createWatch",
+    description: "Arm a watcher that wakes you later. Either an event watcher (event + optional match) or a state condition watcher (condition). When it fires, a message starting with [AUTO-WAKE] is sent to you with the event/condition data and your prompt. Fires once by default.",
+    input: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Short label for this watcher" },
+        event: { type: "string", enum: ["spawn", "chat", "whisper", "death", "hurt", "playerJoined", "playerLeft", "kicked", "error", "end"], description: "Bot event to watch (use this OR condition)" },
+        match: { type: "object", description: "Event field filters, e.g. { username: 'Steve' } or { messageIncludes: 'hello' } or { messageEquals: 'go' }" },
+        condition: { type: "object", description: "State condition instead of an event: { healthBelow?, foodBelow?, itemBelow?: { name, count }, entityNear?: { name?, type?, maxDistance? }, blockNear?: { name, maxDistance? }, playerOnline?: string, botOffline?: boolean }. All given fields must hold; fires when it becomes true." },
+        prompt: { type: "string", description: "What to tell yourself when this fires (e.g. 'Reply to the player in chat and help them')" },
+        once: { type: "boolean", description: "Remove after firing (default true). Set false to keep watching." },
+        cooldownMs: { type: "number", description: "Minimum ms between firings for repeating watchers (default 5000)" },
+        expiresInMs: { type: "number", description: "Optional expiry in ms from now" },
+      },
+      required: ["prompt"],
+      additionalProperties: false,
+    },
+    args: (i) => [i],
+  },
+  {
+    kind: "wake",
+    name: "watches",
+    method: "listWatches",
+    description: "List all watchers with their status, trigger, fire count and last fired time.",
+    input: { type: "object", properties: {}, additionalProperties: false },
+    args: () => [],
+  },
+  {
+    kind: "wake",
+    name: "unwatch",
+    method: "removeWatch",
+    description: "Cancel/remove a watcher by id.",
+    input: { type: "object", properties: { id: { type: "string", description: "Watcher id from bot_watches or bot_watch" } }, required: ["id"], additionalProperties: false },
+    args: (i) => [i.id],
+  },
+  {
+    kind: "wake",
+    name: "background_run",
+    method: "startBackgroundJob",
+    description: "Start custom JavaScript in its own background sandbox and return immediately with a job id. The code has the same globals as sandbox_run. When it finishes (or fails/times out), you are woken with an [AUTO-WAKE] message containing its logs, return value and error. Use it for long waits, e.g. code: const e = await waitForEvent('chat', { messageIncludes: 'hi' }, 600000); return e",
+    input: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Short label for the job" },
+        code: { type: "string", description: "Custom JavaScript; top-level await allowed; return sends a value back to the wake message" },
+        timeoutMs: { type: "integer", minimum: 1000, description: "Max run time in ms (default 600000, max 1800000)" },
+      },
+      required: ["code"],
+      additionalProperties: false,
+    },
+    args: (i) => [i],
+  },
+  {
+    kind: "wake",
+    name: "background_jobs",
+    method: "listJobs",
+    description: "List background jobs with status, duration, result preview and error.",
+    input: { type: "object", properties: {}, additionalProperties: false },
+    args: () => [],
+  },
+  {
+    kind: "wake",
+    name: "background_cancel",
+    method: "cancelBackgroundJob",
+    description: "Stop a running background job by id.",
+    input: { type: "object", properties: { id: { type: "string", description: "Job id from bot_background_run or bot_background_jobs" } }, required: ["id"], additionalProperties: false },
+    args: (i) => [i.id],
+  },
+]
+
+/** Tools for saving and running named custom-JS commands. Handled by CommandStore + sandbox. */
+export const COMMAND_TOOLS = [
+  {
+    kind: "command",
+    name: "save_command",
+    method: "saveCommand",
+    description: "Save (or overwrite) a reusable named JavaScript command in the sandbox. The code is the same format as sandbox_run (top-level await allowed, return a value). Saved commands persist across restarts in data/commands.json.",
+    input: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Command name: letters, digits, _ or - (max 48 chars)" },
+        code: { type: "string", description: "JavaScript code to save" },
+        description: { type: "string", description: "Optional short description of what the command does" },
+      },
+      required: ["name", "code"],
+      additionalProperties: false,
+    },
+    args: (i) => [i],
+  },
+  {
+    kind: "command",
+    name: "commands",
+    method: "listCommands",
+    description: "List saved commands (name, description, code preview, run count, last run time).",
+    input: { type: "object", properties: {}, additionalProperties: false },
+    args: () => [],
+  },
+  {
+    kind: "command",
+    name: "run_command",
+    method: "runCommand",
+    description: "Run a saved command by name in the sandbox now and return its output (same format as sandbox_run).",
+    input: { type: "object", properties: { name: { type: "string", description: "Saved command name" } }, required: ["name"], additionalProperties: false },
+    args: (i) => [i],
+  },
+  {
+    kind: "command",
+    name: "delete_command",
+    method: "removeCommand",
+    description: "Delete a saved command by name.",
+    input: { type: "object", properties: { name: { type: "string", description: "Saved command name" } }, required: ["name"], additionalProperties: false },
+    args: (i) => [i.name],
+  },
+]
+
 /** Map a snake_case tool name to its camelCase bot API method (look_at -> lookAt). */
 export function toApiMethod(name) {
   return String(name).replace(/_([a-z])/g, (_, c) => c.toUpperCase())
@@ -181,5 +301,7 @@ export function sandboxAgentPermissions() {
     { action: "*", resource: "*", effect: "deny" },
     { action: "sandbox_run", resource: "*", effect: "allow" },
     ...BOT_TOOLS.map((t) => ({ action: "bot_" + t.name, resource: "*", effect: "allow" })),
+    ...WAKE_TOOLS.map((t) => ({ action: "bot_" + t.name, resource: "*", effect: "allow" })),
+    ...COMMAND_TOOLS.map((t) => ({ action: "bot_" + t.name, resource: "*", effect: "allow" })),
   ]
 }
