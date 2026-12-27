@@ -16,7 +16,7 @@ export const DEFAULT_CONFIG = {
     rcon: { host: "127.0.0.1", port: 25575, password: "" },
   },
   agent: {
-    model: "subq/subq-savant-1.4",
+    model: "",
     title: "OpenFlayer Agent",
     defaultTimeoutMs: 60000,
     maxTimeoutMs: 300000,

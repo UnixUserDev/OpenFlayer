@@ -118,12 +118,6 @@ export class AgentHost extends EventEmitter {
     const list = this.models
     const wanted = parseModelRef(this.config.agent.model)
     if (wanted && list.some((m) => m.providerID === wanted.providerID && m.id === wanted.id)) return wanted
-    for (const key of ["subq/subq-savant-1.4", "subq/subq-savant-1.5"]) {
-      const [providerID, id] = key.split("/")
-      if (list.some((m) => m.providerID === providerID && m.id === id)) return { providerID, id }
-    }
-    const subq = list.find((m) => m.providerID === "subq")
-    if (subq) return { providerID: subq.providerID, id: subq.id }
     const first = list[0]
     return first ? { providerID: first.providerID, id: first.id } : null
   }

@@ -17,7 +17,7 @@
     }
   },
   "agent": {
-    "model": "subq/subq-savant-1.4",
+    "model": "",
     "title": "OpenFlayer Agent",
     "defaultTimeoutMs": 60000,
     "maxTimeoutMs": 300000,

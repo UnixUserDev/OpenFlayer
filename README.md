@@ -51,7 +51,7 @@ Run tests: `npm test` (sandbox isolation, API bridging, timeouts, history, watch
     "rcon": { "host": "127.0.0.1", "port": 25575, "password": "" }
   },
   "agent": {
-    "model": "subq/subq-savant-1.4",
+    "model": "",
     "title": "OpenFlayer Agent",
     "defaultTimeoutMs": 60000,
     "maxTimeoutMs": 300000,
@@ -305,19 +305,15 @@ OpenCode specifics used:
 - Session: `sessions.create({ location, agent: "sandbox", title, model })`, `sessions.prompt` (with `delivery: "queue"` for auto-wakes), `sessions.switchModel`, `sessions.interrupt`, `sessions.active`, `message.list`
 - Embedded host database: `<dataDir>/opencode.db`; everything is local, no HTTP listener for OpenCode itself.
 
-## Deployment notes (TinyPowerhouse / server setup)
+## Deployment
 
-- TinyPowerhouse: `192.168.1.178`, Windows 11, 6 cores / 16 GB.
-- App directory: `C:\Bots\MineflayerAgent`; data in `C:\Bots\MineflayerAgent\data`.
-- Node 24 is installed there at `C:\Tools\node\node-v24.24.0-win-x64\node.exe` (the machine's system Node is v22.14.0, which is too old).
-- Minecraft server: vanilla **1.21.4** in `C:\Bots\MineflayerAgent\mcserver` (`server.jar`, `online-mode=false`, port 25565), Java 21 (`C:\MC-Server\jdk\bin\java.exe`).
-- RCON is enabled on the 1.21.4 server (`enable-rcon=true`, port 25575, password in `config.json` under `minecraft.rcon.password`); the `rcon(command)` helper uses it.
-- The old HavenSMP Fabric server in `C:\MC-Server` is left intact; its scheduled task `MC-Server` / `MCSoftStart` are disabled so it does not claim port 25565 at boot.
-- Scheduled tasks: `MineflayerMC` (starts the 1.21.4 server at boot) and `MineflayerAgent` (starts the bot app at boot), both as SYSTEM.
-- UI: `http://192.168.1.178:3000` from the LAN (firewall rule `MineflayerAgent UI 3000` allows TCP 3000 on Private/Domain). The optional viewer uses port 3002 (firewall rule `MineflayerAgent Viewer 3002`).
-- Control scripts in `deploy/`: `run-agent.ps1` (starts the app hidden, logs to `data/agent.out.log` / `data/agent.err.log`), `stop-agent.ps1`, `run-server.ps1` (starts the 1.21.4 server).
-- Logs: `C:\Bots\MineflayerAgent\data\agent.out.log`, `data\agent.err.log`, and `mcserver\logs\latest.log`.
-- Deploy changes with the OpenCode machine tools, e.g. `machine.copy` from this repo to `tinypowerhouse:C:\Bots\MineflayerAgent\...` and `shell` with `workdir: "tinypowerhouse:C:\\Bots\\MineflayerAgent"` (no SSH needed).
+Run with `npm start` (Node 24+), or with the Windows helpers in `deploy/`:
+
+- `deploy/run-agent.ps1 [-Root <dir>] [-Node <node.exe>]` starts the app hidden, logging to `data/agent.out.log` and `data/agent.err.log`; `OPENFLAYER_NODE` can set the Node path.
+- `deploy/stop-agent.ps1 [-Root <dir>]` stops the agent and removes `data/agent.pid`.
+- `deploy/run-server.ps1 [-Root <dir>] [-Java <java.exe>] [-Port 25565] [-Memory 2G]` starts a vanilla Minecraft server from `mcserver/server.jar`; `OPENFLAYER_JAVA` can set the Java path.
+
+All paths default to the repo directory via `$PSScriptRoot`. Configure Minecraft host/port/version, RCON, model, viewer and UI port in `config.json` or via environment variables (`OPENCODE_MC_HOST`, `OPENCODE_MC_PORT`, `OPENCODE_MC_USERNAME`, `OPENCODE_MC_VERSION`, `OPENCODE_MC_AUTH`, `MODEL`, `PORT`, `HOST`, `DATA_DIR`). Register the PowerShell helpers as scheduled tasks if you want the server and bot to start at boot.
 
 ## Issues and support
 
